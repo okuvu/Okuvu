@@ -71,6 +71,14 @@ model User {
   /// reads it, because nothing nudges yet.
   appointment_reminders_enabled Boolean   @default(true)
   chat_nudges_enabled Boolean             @default(true)
+  /// The task sorter's one sharing switch (owner's request, 3 Dec 2026).
+  /// Off by default like every other client surface: the therapist reads the
+  /// four boxes only while this is true, and a false immediately removes them
+  /// from the portal's next read because the read is gated on this column
+  /// rather than on a copy. `task_sorter_shared_at` records the last grant so
+  /// the portal can say since when, and is cleared setting it back to false.
+  task_sorter_shared Boolean              @default(false)
+  task_sorter_shared_at DateTime?
   /// Settings > Notifications → Email updates. Gates the client's "Something
   /// new in OKUVU" mail only; the Updates list in the app works either way, and
   /// the pause page an email links to clears this same column.

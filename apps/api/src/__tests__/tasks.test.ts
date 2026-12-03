@@ -20,7 +20,7 @@ vi.mock('../agents/a1/agent.js', () => ({ classifySafety: mockClassifySafety }))
 vi.mock('../lib/push.js', () => ({ sendPushToUser: mockSendPushToUser }));
 vi.mock('../lib/prisma.js', () => ({
   prisma: {
-    user: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn(), update: vi.fn() },
     sortedTask: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
     reminder: { upsert: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
     notification: { create: vi.fn() },
@@ -84,6 +84,85 @@ describe('task sorter', () => {
 
   afterEach(() => {
     process.env = { ...ORIGINAL_ENV };
+  });
+
+  it('carries the sharing switch with the list, from the column and not from the app', async () => {
+    db.sortedTask.findMany.mockResolvedValue([ROW]);
+    db.user.findUnique.mockResolvedValue({
+      id: USER_ID,
+      task_sorter_shared: true,
+      task_sorter_shared_at: new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    const server = await buildApp();
+    const response = await server.inject({ method: 'GET', url: '/tasks' });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.shared).toBe(true);
+    expect(body.sharedAt).toBe('2026-12-03T10:00:00.000Z');
+  });
+
+  it('a client with no sharing row reads as not shared', async () => {
+    db.sortedTask.findMany.mockResolvedValue([]);
+    db.user.findUnique.mockResolvedValue({ id: USER_ID });
+
+    const server = await buildApp();
+    const response = await server.inject({ method: 'GET', url: '/tasks' });
+
+    expect(response.json().shared).toBe(false);
+    expect(response.json().sharedAt).toBeNull();
+  });
+
+  it('turning sharing on stores the grant, and turning it off clears the date', async () => {
+    db.user.update.mockResolvedValue({
+      task_sorter_shared: true,
+      task_sorter_shared_at: new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    const server = await buildApp();
+    const on = await server.inject({ method: 'POST', url: '/tasks/share', payload: { shared: true } });
+
+    expect(on.statusCode).toBe(200);
+    expect(on.json()).toEqual({ shared: true, sharedAt: '2026-12-03T10:00:00.000Z' });
+    expect(db.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: USER_ID },
+        data: expect.objectContaining({ task_sorter_shared: true }),
+      }),
+    );
+
+    db.user.update.mockResolvedValue({ task_sorter_shared: false, task_sorter_shared_at: null });
+    const off = await server.inject({ method: 'POST', url: '/tasks/share', payload: { shared: false } });
+
+    expect(off.statusCode).toBe(200);
+    expect(off.json()).toEqual({ shared: false, sharedAt: null });
+    // A revoked share carries no grant: the pair reads "not shared, nothing
+    // granted", and the audit log keeps the history instead of this row.
+    expect(db.user.update.mock.calls[1][0].data).toEqual({
+      task_sorter_shared: false,
+      task_sorter_shared_at: null,
+    });
+  });
+
+  it('refuses a share that is not a boolean, without writing', async () => {
+    const server = await buildApp();
+    for (const payload of [{}, { shared: 'yes' }, { shared: 1 }, { shared: null }]) {
+      const response = await server.inject({ method: 'POST', url: '/tasks/share', payload });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe('INVALID_SHARED');
+    }
+    expect(db.user.update).not.toHaveBeenCalled();
+  });
+
+  it('answers 401 for a share when the caller has no client row', async () => {
+    db.user.findUnique.mockResolvedValue(null);
+
+    const server = await buildApp();
+    const response = await server.inject({ method: 'POST', url: '/tasks/share', payload: { shared: true } });
+
+    expect(response.statusCode).toBe(401);
+    expect(db.user.update).not.toHaveBeenCalled();
   });
 
   it('lists the caller\'s own tasks, oldest first, with no score in the payload', async () => {

@@ -53,6 +53,23 @@ class SortedTaskItem {
   }
 }
 
+/// What `GET /tasks` answers: the list, and whether it is shared.
+///
+/// The switch's state comes from the server with the list rather than from a
+/// local flag, so a share turned on from one phone reads as on everywhere and a
+/// share that failed to save cannot look like a share that happened.
+class TaskSorterSnapshot {
+  const TaskSorterSnapshot({
+    required this.tasks,
+    required this.shared,
+    this.sharedAt,
+  });
+
+  final List<SortedTaskItem> tasks;
+  final bool shared;
+  final DateTime? sharedAt;
+}
+
 /// The client's half of the task sorter.
 ///
 /// The list is server state (`/tasks`), not a form mailed in at the end: a task
@@ -63,14 +80,37 @@ class TaskSorterApi {
 
   final Dio _dio;
 
-  Future<List<SortedTaskItem>> load() async {
+  Future<TaskSorterSnapshot> load() async {
     final res = await _dio.get<Map<String, dynamic>>('/tasks');
-    final rows = res.data?['tasks'];
-    if (rows is! List) return const [];
-    return rows
-        .whereType<Map<String, dynamic>>()
-        .map(SortedTaskItem.fromJson)
-        .toList(growable: false);
+    final body = res.data ?? const <String, dynamic>{};
+    final rows = body['tasks'];
+    final rawSharedAt = body['sharedAt'] as String?;
+    return TaskSorterSnapshot(
+      tasks: rows is List
+          ? rows
+              .whereType<Map<String, dynamic>>()
+              .map(SortedTaskItem.fromJson)
+              .toList(growable: false)
+          : const [],
+      // An older api (before the switch existed) answers no key at all. Absent
+      // is "not shared", which is the private default, never an error.
+      shared: body['shared'] as bool? ?? false,
+      sharedAt: rawSharedAt == null ? null : DateTime.tryParse(rawSharedAt),
+    );
+  }
+
+  /// The sorter's one sharing switch. Returns what the server stored, so the
+  /// screen shows the server's answer rather than what it hoped for.
+  Future<bool> setShared(bool shared) async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      '/tasks/share',
+      data: {'shared': shared},
+    );
+    final stored = res.data?['shared'];
+    if (stored is! bool) {
+      throw StateError('sharing was not saved');
+    }
+    return stored;
   }
 
   /// Adds one task. The api screens the text on the way in and answers with the

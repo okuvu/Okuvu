@@ -94,6 +94,36 @@ export interface AssignmentStatus {
   repeating: boolean;
 }
 
+/**
+ * The client's task sorter, as the therapist reads it — one list in four boxes.
+ *
+ * Gated on the client's own switch (`User.task_sorter_shared`), not on a
+ * per-row share: the sorter gains rows all day, and a task typed after the
+ * client said yes must appear without them saying yes again. Turning the
+ * switch off answers an empty board on the very next read, because the read
+ * asks the column first and queries nothing while it is false.
+ */
+export interface SharedTaskBoard {
+  shared: boolean;
+  sharedAt: string | null;
+  /** The four boxes in the client's order, each with what is in it. */
+  boxes: {
+    quadrant: 'do_now' | 'delegate' | 'plan' | 'skip';
+    label: string;
+    tasks: { id: string; text: string; at: string; reminderAt: string | null }[];
+  }[];
+  /** Typed but not yet put in a box. Empty is normal, not a failure. */
+  unsorted: { id: string; text: string; at: string }[];
+}
+
+/** The four box names, exactly as the client's app labels them. */
+const TASK_BOX_LABELS: Record<SharedTaskBoard['boxes'][number]['quadrant'], string> = {
+  do_now: 'Do it now',
+  delegate: 'Delegate / take help',
+  plan: 'Plan it',
+  skip: 'Skip it',
+};
+
 function answersText(answers: unknown): string {
   if (typeof answers !== 'object' || answers === null || Array.isArray(answers)) return '';
   const lines: string[] = [];
@@ -145,8 +175,18 @@ export const sharedRouter = router({
         patterns: ExercisePattern[];
         assignments: AssignmentStatus[];
         moods: SharedMood[];
+        tasks: SharedTaskBoard;
       }> => {
         await assertLiveLink(ctx.db, ctx.therapistId, input.clientId);
+
+        // The sorter's switch, read before any task rows: while it is false
+        // there is nothing to query, so a private list cannot be counted,
+        // rendered, or inferred from an empty section.
+        const taskShare = await ctx.db.user.findUnique({
+          where: { id: input.clientId },
+          select: { task_sorter_shared: true, task_sorter_shared_at: true },
+        });
+        const taskShared = taskShare?.task_sorter_shared === true;
 
         const [journal, worksheets, notes, homework, moodRows] = await Promise.all([
           ctx.db.journalEntry.findMany({
@@ -326,14 +366,53 @@ export const sharedRouter = router({
           strength: row.strength_1_5,
         }));
 
+        // The sorter, only while the client's switch is on. Newest tasks last
+        // in each box, because the client typed them in that order and a box
+        // that reshuffles is harder to talk about in a session.
+        const taskRows = taskShared
+          ? await ctx.db.sortedTask.findMany({
+              where: { user_id: input.clientId },
+              orderBy: { created_at: 'asc' },
+              take: 200,
+              select: {
+                id: true,
+                text: true,
+                quadrant: true,
+                created_at: true,
+                reminder: { select: { remind_at: true } },
+              },
+            })
+          : [];
+
+        const quadrants = Object.keys(TASK_BOX_LABELS) as SharedTaskBoard['boxes'][number]['quadrant'][];
+        const tasks: SharedTaskBoard = {
+          shared: taskShared,
+          sharedAt: taskShare?.task_sorter_shared_at?.toISOString() ?? null,
+          boxes: quadrants.map((quadrant) => ({
+            quadrant,
+            label: TASK_BOX_LABELS[quadrant],
+            tasks: taskRows
+              .filter((row) => row.quadrant === quadrant)
+              .map((row) => ({
+                id: row.id,
+                text: row.text,
+                at: row.created_at.toISOString(),
+                reminderAt: row.reminder?.remind_at?.toISOString() ?? null,
+              })),
+          })),
+          unsorted: taskRows
+            .filter((row) => row.quadrant === null)
+            .map((row) => ({ id: row.id, text: row.text, at: row.created_at.toISOString() })),
+        };
+
         await logClinicalAccess(
           ctx.db,
           ctx.therapistId,
           input.clientId,
-          `shared_items_read:${items.length}:moods:${moods.length}`,
+          `shared_items_read:${items.length}:moods:${moods.length}:tasks:${tasks.shared ? taskRows.length : 0}`,
         );
 
-        return { items, patterns, assignments, moods };
+        return { items, patterns, assignments, moods, tasks };
       },
     ),
 });

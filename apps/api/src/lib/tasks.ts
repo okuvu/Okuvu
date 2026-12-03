@@ -146,6 +146,56 @@ export async function deleteTask(userId: string, taskId: string): Promise<boolea
 }
 
 /**
+ * Whether the client is sharing the sorter with their therapist, and since when.
+ *
+ * Read by `GET /tasks` so the app can render the switch from the server rather
+ * than from a local flag (a switch that only remembers itself on one phone
+ * lies the first time the client opens the app somewhere else), and by the
+ * portal's read, which returns nothing at all while this is false.
+ */
+export async function taskSorterShareState(
+  userId: string,
+): Promise<{ shared: boolean; sharedAt: string | null }> {
+  const row = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { task_sorter_shared: true, task_sorter_shared_at: true },
+  });
+  return {
+    shared: row?.task_sorter_shared ?? false,
+    sharedAt: row?.task_sorter_shared_at?.toISOString() ?? null,
+  };
+}
+
+/**
+ * The one write path for the sorter's share switch.
+ *
+ * Turning it off clears `task_sorter_shared_at`: the column pair then reads
+ * "not shared, and nothing was ever granted", which is the truth a revoked
+ * share should carry — the grant it had is over, and the audit log keeps the
+ * history rather than this row. A client id that does not exist answers null so
+ * the route can 401 rather than write nothing quietly.
+ */
+export async function setTaskSorterShared(
+  userId: string,
+  shared: boolean,
+): Promise<{ shared: boolean; sharedAt: string | null } | null> {
+  const exists = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+  if (!exists) return null;
+  const row = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      task_sorter_shared: shared,
+      task_sorter_shared_at: shared ? new Date() : null,
+    },
+    select: { task_sorter_shared: true, task_sorter_shared_at: true },
+  });
+  return {
+    shared: row.task_sorter_shared,
+    sharedAt: row.task_sorter_shared_at?.toISOString() ?? null,
+  };
+}
+
+/**
  * Set (or move) the one-off reminder on a task.
  *
  * The reminder text the today card shows is the task's own words, so this reads

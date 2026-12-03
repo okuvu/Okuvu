@@ -84,11 +84,6 @@ Widget harness(WorksheetContent content) => ProviderScope(
       ),
     );
 
-Future<void> skipBeforeRating(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('worksheet_before_skip')));
-  await tester.pumpAndSettle();
-}
-
 /// A tall surface. The runner is a scrolling list, and a `ListView` builds
 /// lazily: a piece below the fold does not exist to `find`, so a tap on it would
 /// "miss" for a reason that has nothing to do with the widget under test.
@@ -110,7 +105,6 @@ void main() {
     setTallSurface(tester);
     await tester.pumpWidget(harness(parseWorksheetContent(timerBody())));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     expect(find.text('Sit with it until the timer runs out.'), findsOneWidget);
     expect(find.text('00:05'), findsOneWidget);
@@ -149,7 +143,6 @@ void main() {
     await tester
         .pumpWidget(harness(parseWorksheetContent(timerBody(seconds: 30))));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Start the timer'));
     await tester.pump();
@@ -173,7 +166,6 @@ void main() {
     setTallSurface(tester);
     await tester.pumpWidget(harness(parseWorksheetContent(outlineBody())));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     expect(find.text('Tap where you feel it.'), findsOneWidget);
 
@@ -275,7 +267,6 @@ void feelingsTests() {
       ),
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     // No picker until a part is tapped: there is nothing to ask about yet.
     expect(find.text('What does it feel like there?'), findsNothing);
@@ -302,8 +293,6 @@ void feelingsTests() {
     // Finish advances to the optional after-rating; the second confirm is the
     // one that submits, exactly as every other worksheet does.
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('worksheet_after_skip')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('worksheet_finish')));
     await tester.pumpAndSettle();
@@ -333,7 +322,6 @@ void feelingsTests() {
       ),
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     await tester.tap(find.byKey(const ValueKey('body_spot_chest')));
     await tester.pumpAndSettle();
@@ -349,8 +337,6 @@ void feelingsTests() {
     // Finish advances to the optional after-rating; the second confirm is the
     // one that submits, exactly as every other worksheet does.
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('worksheet_after_skip')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('worksheet_finish')));
     await tester.pumpAndSettle();
@@ -407,7 +393,6 @@ void feelingsTests() {
       ),
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     expect(find.byKey(const ValueKey('body_cap_where')), findsNothing);
 

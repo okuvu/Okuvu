@@ -74,8 +74,6 @@ Widget routerHarness({
 }
 
 Future<void> walkToClosing(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('worksheet_after_skip')));
-  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('worksheet_finish')));
   await tester.pumpAndSettle();
 }
@@ -98,8 +96,6 @@ void main() {
       await tester.pumpAndSettle();
 
       // Skip the optional before-rating, pick two ideas, finish.
-      await tester.tap(find.byKey(const Key('worksheet_before_skip')));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('A walk, anywhere'));
       await tester.pump();
       await tester.tap(find.text('Music, loud or quiet'));
@@ -149,8 +145,6 @@ void main() {
         routerHarness(content: content, store: store, pushed: pushed),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('worksheet_before_skip')));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Music, loud or quiet'));
       await tester.pump();
       await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
@@ -172,8 +166,6 @@ void main() {
       await tester.pumpWidget(
         routerHarness(content: content, store: store, pushed: pushed),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('worksheet_before_skip')));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
       await tester.pumpAndSettle();
@@ -234,8 +226,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('worksheet_before_skip')));
-      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'Chai with a friend');
       await tester.pump();
       await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
@@ -272,8 +262,6 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('worksheet_before_skip')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'Water');
       await tester.pump();

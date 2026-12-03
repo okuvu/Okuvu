@@ -119,9 +119,8 @@ double lineOpacity(WidgetTester tester) => tester
     .opacity;
 
 Future<void> enterScript(WidgetTester tester) async {
-  // The opening rating is its own screen; skip it to reach the first question.
-  await tester.tap(find.text('Skip'));
-  await tester.pumpAndSettle();
+  // The worksheet opens on its first question: there is no opening rating
+  // screen to skip past any more (removed 3 Dec 2026).
   await tester.enterText(find.byType(TextField).first, 'my nani kitchen');
   // The Next button enables on the frame after the answer lands, so give the
   // rebuild that frame before tapping it.

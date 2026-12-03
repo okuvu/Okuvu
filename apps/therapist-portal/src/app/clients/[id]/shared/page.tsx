@@ -72,6 +72,16 @@ export default function ClientSharedPage() {
   const patterns = sharedQuery.data?.patterns ?? [];
   const assignments = sharedQuery.data?.assignments ?? [];
   const moods = sharedQuery.data?.moods ?? [];
+  const tasks: {
+    shared: boolean;
+    sharedAt: string | null;
+    boxes: {
+      quadrant: string;
+      label: string;
+      tasks: { id: string; text: string; at: string; reminderAt: string | null }[];
+    }[];
+    unsorted: { id: string; text: string; at: string }[];
+  } = sharedQuery.data?.tasks ?? { shared: false, sharedAt: null, boxes: [], unsorted: [] };
 
   return (
     <div className="p-6">
@@ -130,6 +140,71 @@ export default function ClientSharedPage() {
               );
             })}
           </ul>
+        </section>
+      )}
+
+      {tasks.shared && (
+        <section className="mt-6" data-testid="shared-tasks">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+            Task sorter
+          </h2>
+          <p className="mt-1 text-xs text-gray-500">
+            {label} turned sharing on for their task list
+            {tasks.sharedAt
+              ? ` on ${new Date(tasks.sharedAt).toLocaleDateString('en-IN', {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                })}`
+              : ''}
+            . It is one switch for the whole list, and turning it off removes this section on the
+            next read.
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {tasks.boxes.map((box) => (
+              <div
+                key={box.quadrant}
+                className="rounded-lg border border-hairline bg-white p-4"
+                data-testid={`shared-task-box-${box.quadrant}`}
+              >
+                <h3 className="text-sm font-semibold text-gray-900">{box.label}</h3>
+                {box.tasks.length === 0 ? (
+                  <p className="mt-1 text-xs text-gray-500">Nothing in this box.</p>
+                ) : (
+                  <ul className="mt-2 space-y-1">
+                    {box.tasks.map((task) => (
+                      <li key={task.id} className="text-sm text-gray-800">
+                        {task.text}
+                        {task.reminderAt && (
+                          <span className="ml-2 text-xs text-gray-500">
+                            Reminder{' '}
+                            {new Date(task.reminderAt).toLocaleString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              hour: 'numeric',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+          {tasks.unsorted.length > 0 && (
+            <div className="mt-3 rounded-lg border border-hairline bg-white p-4">
+              <h3 className="text-sm font-semibold text-gray-900">Written, not sorted yet</h3>
+              <ul className="mt-2 space-y-1">
+                {tasks.unsorted.map((task) => (
+                  <li key={task.id} className="text-sm text-gray-800">
+                    {task.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
       )}
 

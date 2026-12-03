@@ -12,6 +12,9 @@ interface Overrides {
   notes?: unknown[];
   homework?: unknown[];
   moods?: unknown[];
+  tasks?: unknown[];
+  taskShared?: boolean;
+  taskSharedAt?: Date | null;
 }
 
 function buildPrisma(overrides: Overrides = {}) {
@@ -34,6 +37,15 @@ function buildPrisma(overrides: Overrides = {}) {
     },
     moodLog: {
       findMany: vi.fn().mockResolvedValue(overrides.moods ?? []),
+    },
+    user: {
+      findUnique: vi.fn().mockResolvedValue({
+        task_sorter_shared: overrides.taskShared ?? false,
+        task_sorter_shared_at: overrides.taskSharedAt ?? null,
+      }),
+    },
+    sortedTask: {
+      findMany: vi.fn().mockResolvedValue(overrides.tasks ?? []),
     },
     clinicalAccessLog: { create: vi.fn().mockResolvedValue({}) },
   } as unknown as PrismaClient;
@@ -298,5 +310,44 @@ describe('shared router — mood check-ins', () => {
     const prisma = buildPrisma();
     const view = await callerFor(prisma).shared.list({ clientId: CLIENT_ID });
     expect(view.moods).toEqual([]);
+  });
+
+  it('reads no task rows at all while the client\'s switch is off', async () => {
+    const prisma = buildPrisma({ taskShared: false, tasks: [{ id: 't1', text: 'x', quadrant: 'plan', created_at: new Date(), reminder: null }] });
+    const view = await callerFor(prisma).shared.list({ clientId: CLIENT_ID });
+
+    // The query is not run, so a private list cannot be counted, rendered, or
+    // inferred from a gap.
+    expect((prisma.sortedTask.findMany as any)).not.toHaveBeenCalled();
+    expect(view.tasks.shared).toBe(false);
+    expect(view.tasks.boxes.every((box) => box.tasks.length === 0)).toBe(true);
+    expect(view.tasks.unsorted).toEqual([]);
+  });
+
+  it('puts each shared task in its own box, and names the four in the client\'s words', async () => {
+    const prisma = buildPrisma({
+      taskShared: true,
+      taskSharedAt: new Date('2026-12-03T10:00:00.000Z'),
+      tasks: [
+        { id: 't1', text: 'Call the bank', quadrant: 'do_now', created_at: new Date('2026-12-01T10:00:00.000Z'), reminder: null },
+        { id: 't2', text: 'Ask Amma to pick up the parcel', quadrant: 'delegate', created_at: new Date('2026-12-02T10:00:00.000Z'), reminder: { remind_at: new Date('2026-12-04T04:30:00.000Z') } },
+        { id: 't3', text: 'Still thinking about this one', quadrant: null, created_at: new Date('2026-12-03T09:00:00.000Z'), reminder: null },
+      ],
+    });
+
+    const view = await callerFor(prisma).shared.list({ clientId: CLIENT_ID });
+
+    expect(view.tasks.shared).toBe(true);
+    expect(view.tasks.sharedAt).toBe('2026-12-03T10:00:00.000Z');
+    expect(view.tasks.boxes.map((box) => box.label)).toEqual([
+      'Do it now',
+      'Delegate / take help',
+      'Plan it',
+      'Skip it',
+    ]);
+    expect(view.tasks.boxes[0].tasks.map((t) => t.text)).toEqual(['Call the bank']);
+    expect(view.tasks.boxes[1].tasks[0].reminderAt).toBe('2026-12-04T04:30:00.000Z');
+    expect(view.tasks.boxes[2].tasks).toEqual([]);
+    expect(view.tasks.unsorted.map((t) => t.text)).toEqual(['Still thinking about this one']);
   });
 });

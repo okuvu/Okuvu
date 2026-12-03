@@ -15,9 +15,12 @@ import {
   moveTask,
   reminderRangeError,
   setTaskReminder,
+  setTaskSorterShared,
+  taskSorterShareState,
   updateTaskText,
   type TaskQuadrant,
 } from '../lib/tasks.js';
+import { recordAuditEvent } from '../lib/audit-log.js';
 
 /**
  * The task sorter (Library card `task_sorter`).
@@ -47,7 +50,65 @@ export async function tasksRoute(app: FastifyInstance): Promise<void> {
       if (!userId) {
         return reply.status(401).send({ error: { code: 'UNAUTHORIZED', message: 'User not found' } });
       }
-      return reply.send({ tasks: await listTasks(userId) });
+      // `shared` travels with the list so the switch on screen is the server's
+      // answer, not a local guess. Additive: an older build ignores both keys.
+      const [tasks, share] = await Promise.all([
+        listTasks(userId),
+        taskSorterShareState(userId),
+      ]);
+      return reply.send({ tasks, shared: share.shared, sharedAt: share.sharedAt });
+    },
+  });
+
+  // The sorter's one sharing switch (owner's request, 3 Dec 2026).
+  //
+  // Its own route rather than a `kind` on `/sharing`: that route is one row per
+  // switch and this is one switch for a feature that keeps gaining rows. The
+  // portal's read is gated on the same column, so turning this off removes the
+  // boxes from the therapist's next read with no cleanup step.
+  app.post<{ Body: { shared?: unknown } }>('/tasks/share', {
+    preHandler: [verifyCognitoJWT],
+    handler: async (request, reply) => {
+      const userId = await callerId(request.user.uid);
+      if (!userId) {
+        return reply.status(401).send({ error: { code: 'UNAUTHORIZED', message: 'User not found' } });
+      }
+
+      const shared = request.body?.shared;
+      if (typeof shared !== 'boolean') {
+        return reply.status(400).send({
+          error: { code: 'INVALID_SHARED', message: 'shared must be true or false' },
+        });
+      }
+
+      const state = await setTaskSorterShared(userId, shared);
+      if (!state) {
+        return reply.status(401).send({ error: { code: 'UNAUTHORIZED', message: 'User not found' } });
+      }
+
+      // Metadata only: the event names the surface and the decision, never the
+      // tasks. Best-effort, like every other share record — a failed audit
+      // append must not fail the client's switch.
+      try {
+        await recordAuditEvent({
+          actor: 'client',
+          action: shared ? 'SHARE_ENABLED' : 'SHARE_STOPPED',
+          object: 'task_sorter',
+          detail: { shared, surface: 'task_sorter' },
+        });
+      } catch (err) {
+        request.log.error(
+          { event: 'share_audit_failed', kind: 'task_sorter', err: err instanceof Error ? err.message : String(err) },
+          'Share event not recorded',
+        );
+      }
+
+      request.log.info(
+        { event: 'task_sorter_share_changed', user_id: userId, shared },
+        'Task sorter share changed',
+      );
+
+      return reply.send({ shared: state.shared, sharedAt: state.sharedAt });
     },
   });
 

@@ -107,18 +107,12 @@ Widget harness({
   );
 }
 
-/// Step 5 — the optional "before" rating is its own screen. Skip it, which is
-/// what a client who does not want to rate does.
-Future<void> skipBeforeRating(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('worksheet_before_skip')));
-  await tester.pumpAndSettle();
-}
-
-/// Step 5 — after the last piece: the optional "after" rating, then the
-/// wrap-up screen (This helped, and for an assigned worksheet did-you-do-it).
+/// The last piece answered: straight to the wrap-up screen (This helped, and
+/// for an assigned worksheet did-you-do-it), then Finish.
+///
+/// There is no after-rating screen in between any more — the before/after
+/// sliders were removed on the owner's instruction of 3 Dec 2026.
 Future<void> walkToClosing(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('worksheet_after_skip')));
-  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('worksheet_finish')));
   await tester.pumpAndSettle();
 }
@@ -133,9 +127,9 @@ void main() {
     await tester.pumpWidget(harness(content: content));
     await tester.pumpAndSettle();
 
-    // Step 5 — the first screen is the optional rating, not a piece.
-    expect(find.text("How strong is what you're feeling right now?"), findsOneWidget);
-    await skipBeforeRating(tester);
+    // The first screen is a piece: the optional opening rating that used to sit
+    // here was removed on 3 Dec 2026.
+    expect(find.text("How strong is what you're feeling right now?"), findsNothing);
 
     // Only the pieces that apply yet: both branches are still hidden.
     expect(find.text('A moment from this week.'), findsOneWidget);
@@ -174,7 +168,6 @@ void main() {
     final content = parseWorksheetContent(body());
     await tester.pumpWidget(harness(content: content));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Next'));
     await tester.pumpAndSettle();
@@ -208,9 +201,9 @@ void main() {
     await tester.pumpWidget(harness(content: content, store: store));
     await tester.pumpAndSettle();
 
-    // A draft means the client already started, so the opening rating question
-    // is not put in front of them again.
-    expect(find.byKey(const Key('worksheet_before_skip')), findsNothing);
+    // A draft means the client already started, so they land on the piece they
+    // left, not on an opening screen.
+    expect(find.byKey(const Key('worksheet_feeling_before')), findsNothing);
 
     // The "no" branch is the step the client left on, and the "yes" branch is
     // not in the step list at all, so the set is four pieces, not five.
@@ -223,7 +216,6 @@ void main() {
     final store = WorksheetDraftStore();
     await tester.pumpWidget(harness(content: content, store: store));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Next'));
     await tester.pumpAndSettle();
@@ -256,13 +248,13 @@ void main() {
 
     await tester.pumpWidget(harness(content: content));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
     await tester.pumpAndSettle();
-    // "Finish" on the last piece goes to the after-rating question, so the
-    // client is never dropped out of a worksheet without a chance to rate it.
-    expect(find.byKey(const Key('worksheet_after_skip')), findsOneWidget);
+    // "Finish" on the last piece goes straight to the wrap-up screen: the
+    // after-rating question that used to sit here was removed on 3 Dec 2026.
+    expect(find.byKey(const Key('worksheet_feeling_after')), findsNothing);
+    expect(find.byKey(const Key('worksheet_finish')), findsOneWidget);
     await walkToClosing(tester);
 
     expect(find.text('Kept safe.'), findsOneWidget);
@@ -272,8 +264,7 @@ void main() {
 
   // ─── Step 5 — the optional ratings, the barrier question, "This helped" ───
 
-  testWidgets('the before and after ratings are what get stored, and a skip is null',
-      (tester) async {
+  testWidgets('no rating is asked for, and none is invented', (tester) async {
     final content = parseWorksheetContent({
       'version': 1,
       'fields': [
@@ -288,25 +279,26 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    await tester.drag(find.byKey(const Key('worksheet_feeling_before')), const Offset(120, 0));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('worksheet_before_continue')));
-    await tester.pumpAndSettle();
+    // The worksheet opens on its first piece: no "Before you start" screen.
+    expect(find.byKey(const Key('worksheet_feeling_before')), findsNothing);
+    expect(find.text('One thing?'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('worksheet_field_only')), 'Something');
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('worksheet_after_skip')));
-    await tester.pumpAndSettle();
+    // And no "How are you feeling now?" between the last piece and the wrap-up.
+    expect(find.byKey(const Key('worksheet_feeling_after')), findsNothing);
+    expect(find.text('How are you feeling now?'), findsNothing);
+
     await tester.tap(find.byKey(const Key('worksheet_finish')));
     await tester.pumpAndSettle();
 
-    // 0-10, never the 1-5 mood scale; a skipped rating is null, not zero.
+    // Nothing was asked, so nothing is stored: a number nobody gave must not
+    // be filled in on the client's behalf.
     expect(outcome, isNotNull);
-    expect(outcome!.feelingBefore, isNotNull);
-    expect(outcome!.feelingBefore! >= 0 && outcome!.feelingBefore! <= 10, isTrue);
+    expect(outcome!.feelingBefore, isNull);
     expect(outcome!.feelingAfter, isNull);
   });
 
@@ -326,9 +318,9 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // Straight into the pieces: the demanding-worksheet gate already asked, and
-    // that answer is the "before".
-    expect(find.byKey(const Key('worksheet_before_skip')), findsNothing);
+    // Straight into the pieces, and the demanding-worksheet gate's answer is
+    // still the "before" — it is carried through, not asked again.
+    expect(find.byKey(const Key('worksheet_feeling_before')), findsNothing);
     expect(find.text('One thing?'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('worksheet_field_only')), 'Something');
@@ -356,13 +348,10 @@ void main() {
       onFinished: (answers, result) async => outcome = result,
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     await tester.enterText(find.byKey(const ValueKey('worksheet_field_only')), 'Something');
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('worksheet_after_skip')));
     await tester.pumpAndSettle();
 
     expect(find.text('Did you do it?'), findsOneWidget);
@@ -395,13 +384,10 @@ void main() {
 
     await tester.pumpWidget(harness(content: content));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     await tester.enterText(find.byKey(const ValueKey('worksheet_field_only')), 'Something');
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('worksheet_after_skip')));
     await tester.pumpAndSettle();
 
     expect(find.text('Did you do it?'), findsNothing);
@@ -422,13 +408,10 @@ void main() {
       onFinished: (answers, result) async => outcome = result,
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     await tester.enterText(find.byKey(const ValueKey('worksheet_field_only')), 'Something');
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('worksheet_after_skip')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('worksheet_this_helped')));
@@ -463,7 +446,6 @@ void main() {
       personalNote: 'for when the 9am standup starts',
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     // The instruction piece does not carry it.
     expect(find.text('Your therapist’s note'), findsNothing);
@@ -495,7 +477,6 @@ void main() {
     final content = parseWorksheetContent(bodyWithHelper());
     await tester.pumpWidget(harness(content: content, api: _HelpApi(null)));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Next'));
     await tester.pumpAndSettle();
 
@@ -519,7 +500,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Next'));
     await tester.pumpAndSettle();
 
@@ -542,7 +522,6 @@ void main() {
     final content = parseWorksheetContent(body());
     await tester.pumpWidget(harness(content: content, api: _HelpApi('unused')));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Next'));
     await tester.pumpAndSettle();
 
@@ -578,7 +557,6 @@ void main() {
       },
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
     // Finish on the last piece asks the after-rating question; walkToClosing
     // skips that and taps Finish on the wrap-up screen.
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
@@ -605,7 +583,6 @@ void main() {
       },
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
     await tester.pumpAndSettle();
     await walkToClosing(tester);
@@ -630,10 +607,7 @@ void main() {
       },
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Finish'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('worksheet_after_skip')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('worksheet_finish')));
@@ -685,7 +659,6 @@ void main() {
       onFinished: (answers, result) async => sent = answers,
     ));
     await tester.pumpAndSettle();
-    await skipBeforeRating(tester);
 
     // The list starts empty: the client adds a row, then fills and labels it.
     await tester.tap(find.widgetWithText(OutlinedButton, 'Add a row'));

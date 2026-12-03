@@ -126,20 +126,29 @@ class _WorksheetRunnerState extends ConsumerState<WorksheetRunnerScreen> {
   int _stepIndex = 0;
   bool _finished = false;
 
-  /// Step 5 — the optional self-report around the pieces themselves.
+  /// The demanding-worksheet gate's answer, when the Library card asked it.
+  /// Nothing on this screen rates the client any more: the before/after sliders
+  /// were removed on the owner's instruction of 3 Dec 2026, so this holds only
+  /// the one number that already existed before the worksheet opened.
   int? _feelingBefore;
-  int? _feelingAfter;
   bool? _didIt;
   String _barriers = '';
   bool? _helped;
 
-  /// Where the client is in the whole flow. "One step per screen" now includes
-  /// the two rating questions and, for an assigned worksheet, the did-you-do-it
-  /// question — they are screens like any other rather than a form bolted onto
-  /// the last piece.
+  /// Where the client is in the whole flow. "One step per screen" includes, for
+  /// an assigned worksheet, the did-you-do-it question — a screen like any
+  /// other rather than a form bolted onto the last piece.
   ///
-  /// 'before' | 'pieces' | 'script' | 'after' | 'did' | 'closing'
-  String _stage = 'before';
+  /// 'pieces' | 'script' | 'wrap' | 'closing'
+  ///
+  /// There is no opening or closing rating stage any more (owner's instruction,
+  /// 3 Dec 2026): the before/after 0-10 sliders on every exercise were "taxing
+  /// every time", so the feature is out of the flow. Nothing else moved — the
+  /// demanding-worksheet gate at the Library card still asks its one question,
+  /// because that answer decides whether a demanding exercise offers grounding
+  /// instead, and this screen still carries it through as the outcome's
+  /// `feelingBefore` rather than asking a second time.
+  String _stage = 'pieces';
 
   /// The read-along script stage, when the body declares one.
   ///
@@ -215,7 +224,7 @@ class _WorksheetRunnerState extends ConsumerState<WorksheetRunnerScreen> {
     // that answer is the client's "before". Asking again here would store a
     // second, possibly different, number for the same moment.
     _feelingBefore = widget.feelingBefore;
-    _stage = widget.feelingBefore == null ? 'before' : 'pieces';
+    _stage = 'pieces';
     _restore();
   }
 
@@ -243,7 +252,6 @@ class _WorksheetRunnerState extends ConsumerState<WorksheetRunnerScreen> {
 
     // Opening on a script re-runs it from its first line rather than dropping
     // the client into the middle of a relaxation that has already moved on.
-    // Only from `pieces`: the opening rating is still a screen of its own.
     final range = _scriptRange();
     if (_stage == 'pieces' && range != null && _stepIndex >= range.start && _stepIndex <= range.end) {
       _startScript();
@@ -426,9 +434,11 @@ class _WorksheetRunnerState extends ConsumerState<WorksheetRunnerScreen> {
     }
   }
 
+  /// The last piece answered. With the after-rating stage gone this goes
+  /// straight to the "Did you do it?" / "This helped" screen, then the closing
+  /// line.
   void _goToAfter() {
-    setState(() => _stage = 'after');
-    _persist();
+    _goToWrap();
   }
 
   // ─── The read-along script stage ──────────────────────────────────────────
@@ -458,18 +468,6 @@ class _WorksheetRunnerState extends ConsumerState<WorksheetRunnerScreen> {
       last += 1;
     }
     return _ScriptRange(first, last);
-  }
-
-  /// Leave the opening rating for the pieces — or straight into the script when
-  /// the worksheet opens with one (Unclench has no question before the body).
-  void _enterPieces() {
-    final range = _scriptRange();
-    if (range != null && range.start == 0) {
-      _startScript();
-      return;
-    }
-    setState(() => _stage = 'pieces');
-    _persist();
   }
 
   /// Next on a piece screen. Entering the script happens here rather than on a
@@ -608,7 +606,9 @@ class _WorksheetRunnerState extends ConsumerState<WorksheetRunnerScreen> {
         Map<String, Object?>.from(_answers),
         WorksheetOutcome(
           feelingBefore: _feelingBefore,
-          feelingAfter: _feelingAfter,
+          // Always null now: the after-rating screen is gone, and a number
+          // nobody was asked for must not be invented on their behalf.
+          feelingAfter: null,
           didIt: widget.isAssigned ? _didIt : null,
           // Only an assigned worksheet asks, and only when the client said they
           // did not get to it — a barrier paragraph attached to a finished
@@ -690,9 +690,7 @@ class _WorksheetRunnerState extends ConsumerState<WorksheetRunnerScreen> {
     }
 
     if (_finished) return _buildClosing(theme);
-    if (_stage == 'before') return _buildBefore(theme);
     if (_stage == 'script') return _buildScript(theme);
-    if (_stage == 'after') return _buildAfter(theme);
     if (_stage == 'wrap') return _buildWrap(theme);
     return _buildPieceScreen(theme);
   }
@@ -935,99 +933,6 @@ class _WorksheetRunnerState extends ConsumerState<WorksheetRunnerScreen> {
     );
   }
 
-  /// The optional "before" rating.
-  ///
-  /// Wording is the owner's approved gate question and scale, so the number
-  /// stored here means the same thing as the number the demanding-worksheet
-  /// gate reads. Skippable: the owner's rule is that the client can rate "if
-  /// they want to", and a rating someone felt obliged to give is not a rating.
-  Widget _buildBefore(ThemeData theme) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.content.fields.isEmpty ? 'Worksheet' : 'Before you start'),
-        leading: IconButton(
-          icon: const Icon(LucideIcons.x),
-          tooltip: 'Close',
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                "How strong is what you're feeling right now?",
-                style: theme.textTheme.titleMedium,
-              ),
-              const SizedBox(height: 16),
-              _ratingSlider(
-                key: const Key('worksheet_feeling_before'),
-                value: _feelingBefore,
-                onChanged: (value) => setState(() => _feelingBefore = value),
-              ),
-              const Spacer(),
-              FilledButton(
-                key: const Key('worksheet_before_continue'),
-                onPressed: _enterPieces,
-                child: const Text('Next'),
-              ),
-              TextButton(
-                key: const Key('worksheet_before_skip'),
-                onPressed: _enterPieces,
-                child: const Text('Skip'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// The optional "after" rating. The approved copy is the same slider the
-  /// grounding and breathing screens use.
-  Widget _buildAfter(ThemeData theme) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Almost done'),
-        leading: IconButton(
-          icon: const Icon(LucideIcons.x),
-          tooltip: 'Close',
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('How are you feeling now?', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 16),
-              _ratingSlider(
-                key: const Key('worksheet_feeling_after'),
-                value: _feelingAfter,
-                onChanged: (value) => setState(() => _feelingAfter = value),
-              ),
-              const Spacer(),
-              FilledButton(
-                key: const Key('worksheet_after_continue'),
-                onPressed: _goToWrap,
-                child: const Text('Next'),
-              ),
-              TextButton(
-                key: const Key('worksheet_after_skip'),
-                onPressed: _goToWrap,
-                child: const Text('Skip'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   /// The last screen before the closing line: "Did you do it?" for an assigned
   /// worksheet, what got in the way when the answer is no, and the one-tap
   /// "This helped".
@@ -1140,42 +1045,6 @@ class _WorksheetRunnerState extends ConsumerState<WorksheetRunnerScreen> {
           ),
         ),
       ),
-    );
-  }
-
-  /// The approved 0-10 slider, with the owner's endpoint labels.
-  Widget _ratingSlider({
-    required Key key,
-    required int? value,
-    required ValueChanged<int> onChanged,
-  }) {
-    return Column(
-      children: [
-        Text(
-          '${value ?? 5}',
-          style: const TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w700,
-            color: AppColors.charcoalInk,
-          ),
-        ),
-        Slider(
-          key: key,
-          value: (value ?? 5).toDouble(),
-          min: 0,
-          max: 10,
-          divisions: 10,
-          label: '${value ?? 5}',
-          onChanged: (next) => onChanged(next.round()),
-        ),
-        const Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('0 = barely there', style: TextStyle(fontSize: 12)),
-            Text("10 = the strongest I've felt", style: TextStyle(fontSize: 12)),
-          ],
-        ),
-      ],
     );
   }
 

@@ -38,6 +38,42 @@ const _quadrants = <List<String>>[
   ['plan', 'skip'],
 ];
 
+/// The one switch that lets the therapist read this feature.
+///
+/// The words are the approved sharing copy (9 Nov 2026) applied to a whole
+/// feature instead of one row: "Share with my therapist" is the label the app
+/// already uses, and the sentence says exactly what becomes visible and that
+/// it can be undone. Nothing here is a new promise.
+const String taskShareTitle = 'Share with my therapist';
+const String taskShareSubtitle =
+    'Lets your therapist see your four boxes and the tasks in them. You can stop sharing anytime.';
+
+/// One colour per box, all from the brand kit: honey for the thing that cannot
+/// wait, sage for what someone else can carry, orchid for what is being held
+/// for later, and a muted neutral for what is being let go. The colour is the
+/// box's, and a task carries its box's colour once it is in one — so the list
+/// and the grid read as the same object.
+class _BoxPalette {
+  const _BoxPalette({required this.tint, required this.accent});
+
+  /// The card's fill.
+  final Color tint;
+
+  /// The border and the small bar that marks the box.
+  final Color accent;
+}
+
+const Map<String, _BoxPalette> _boxPalettes = {
+  'do_now': _BoxPalette(tint: AppColors.honeyTint, accent: AppColors.honeyDeep),
+  'delegate': _BoxPalette(tint: AppColors.sageTint, accent: AppColors.sageDeep),
+  'plan': _BoxPalette(tint: AppColors.lavenderWash, accent: AppColors.indigoViolet),
+  'skip': _BoxPalette(tint: Color(0xFFF1EFF6), accent: AppColors.inkSoft),
+};
+
+_BoxPalette _paletteFor(String? quadrant) =>
+    _boxPalettes[quadrant] ??
+    const _BoxPalette(tint: AppColors.oatElevated, accent: AppColors.lavenderTint);
+
 String quadrantLabel(String quadrant) {
   switch (quadrant) {
     case 'do_now':
@@ -59,6 +95,8 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
   bool _loading = true;
   bool _adding = false;
   bool _busy = false;
+  bool _sharing = false;
+  bool _shareBusy = false;
   String? _loadError;
   List<SortedTaskItem> _tasks = const [];
   _Stage _stage = _Stage.list;
@@ -84,10 +122,11 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
 
   Future<void> _load() async {
     try {
-      final tasks = await ref.read(taskSorterApiProvider).load();
+      final snapshot = await ref.read(taskSorterApiProvider).load();
       if (!mounted) return;
       setState(() {
-        _tasks = tasks;
+        _tasks = snapshot.tasks;
+        _sharing = snapshot.shared;
         _loading = false;
         _loadError = null;
       });
@@ -97,6 +136,53 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
         _loading = false;
         _loadError = serverErrorMessage(error);
       });
+    }
+  }
+
+  /// The sharing switch. Shown as moved the moment it is tapped, and put back
+  /// with the reason beside it when the server refuses — a switch that keeps
+  /// the new position after a failed save is a privacy claim the app cannot
+  /// keep, and the next launch would quietly disagree with it.
+  Future<void> _setShared(bool next) async {
+    if (_shareBusy) return;
+    final previous = _sharing;
+    setState(() {
+      _shareBusy = true;
+      _sharing = next;
+    });
+    try {
+      final stored = await ref.read(taskSorterApiProvider).setShared(next);
+      if (!mounted) return;
+      setState(() {
+        _sharing = stored;
+        _shareBusy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            stored
+                ? 'Sharing on. Your therapist can see your boxes.'
+                : 'Sharing off. Your therapist can no longer see your boxes.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sharing = previous;
+        _shareBusy = false;
+      });
+      final message = serverErrorMessage(error);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            message ??
+                (next
+                    ? "Couldn't turn sharing on. Please try again."
+                    : "Couldn't turn sharing off. Please try again."),
+          ),
+        ),
+      );
     }
   }
 
@@ -156,12 +242,43 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
     }
   }
 
+  /// Deleting a task, with one question first.
+  ///
+  /// The owner asked for a way to delete a task; the question is there because
+  /// a delete cannot be undone and the same gesture on a list of one's own
+  /// worries is easy to mis-tap. Both halves — the list stage and a box — go
+  /// through this one path, so the wording cannot drift.
   Future<void> _deleteTask(SortedTaskItem task) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete this task?'),
+        content: Text(task.text),
+        actions: [
+          TextButton(
+            key: const Key('task_delete_cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('task_delete_confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     try {
       await ref.read(taskSorterApiProvider).remove(task.id);
       if (!mounted) return;
       setState(() => _tasks = _tasks.where((row) => row.id != task.id).toList());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Task deleted.')),
+      );
     } catch (error) {
+      if (!mounted) return;
       _showError(error);
     }
   }
@@ -288,6 +405,31 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
             color: AppColors.charcoalInk,
           ),
         ),
+        const SizedBox(height: 4),
+        SwitchListTile(
+          key: const Key('task_share_switch'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: _sharing,
+          onChanged: _shareBusy ? null : (value) => _setShared(value),
+          title: const Text(
+            taskShareTitle,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.charcoalInk,
+            ),
+          ),
+          subtitle: Text(
+            taskShareSubtitle,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.3,
+              color: AppColors.charcoalInk.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+        const Divider(color: AppColors.hairline, height: 20),
         const SizedBox(height: 8),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -343,7 +485,15 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
           ),
           const SizedBox(height: 8),
           for (final task in _tasks.where((row) => row.quadrant != null))
-            _taskRow(task, subtitle: quadrantLabel(task.quadrant!)),
+            _taskRow(task, subtitle: quadrantLabel(task.quadrant!), trailing: [
+              IconButton(
+                key: Key('task_delete_${task.id}'),
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Delete',
+                icon: const Icon(LucideIcons.trash2, size: 18),
+                onPressed: () => _deleteTask(task),
+              ),
+            ]),
         ],
         const SizedBox(height: 24),
         SizedBox(
@@ -492,14 +642,15 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
   }) {
     final count = _inBox(quadrant).length;
     final label = quadrantLabel(quadrant);
+    final palette = _paletteFor(quadrant);
 
     Widget content = Container(
       key: Key('quadrant_$quadrant'),
       padding: EdgeInsets.symmetric(horizontal: 10, vertical: compact ? 14 : 18),
       decoration: BoxDecoration(
-        color: AppColors.oatElevated,
+        color: palette.tint,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.lavenderTint),
+        border: Border.all(color: palette.accent.withValues(alpha: 0.45)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -507,11 +658,11 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               height: 1.25,
               fontWeight: FontWeight.w600,
-              color: AppColors.charcoalInk,
+              color: palette.accent,
             ),
           ),
           if (!compact) ...[
@@ -545,7 +696,7 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: hovering ? AppColors.honeyDeep : Colors.transparent,
+                color: hovering ? palette.accent : Colors.transparent,
                 width: 2,
               ),
             ),
@@ -591,6 +742,13 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
           await ref.read(taskSorterApiProvider).move(task.id, null);
           if (!mounted) return;
           await _load();
+        },
+        onDelete: (task) async {
+          // The sheet closes first: the delete asks its own question, and a
+          // dialog stacked on a bottom sheet leaves the sheet behind it after
+          // the row is gone.
+          Navigator.of(sheetContext).pop();
+          await _deleteTask(task);
         },
       ),
     ).whenComplete(() {
@@ -642,13 +800,14 @@ class _TaskSorterScreenState extends ConsumerState<TaskSorterScreen> {
     String? subtitle,
     List<Widget> trailing = const [],
   }) {
+    final palette = _paletteFor(task.quadrant);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.oatElevated,
+        color: palette.tint,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.lavenderTint),
+        border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
@@ -688,6 +847,7 @@ class _BoxSheet extends StatelessWidget {
     required this.onRemind,
     required this.onClearReminder,
     required this.onMoveBack,
+    required this.onDelete,
   });
 
   final String quadrant;
@@ -695,9 +855,11 @@ class _BoxSheet extends StatelessWidget {
   final Future<void> Function(SortedTaskItem task) onRemind;
   final Future<void> Function(SortedTaskItem task) onClearReminder;
   final Future<void> Function(SortedTaskItem task) onMoveBack;
+  final Future<void> Function(SortedTaskItem task) onDelete;
 
   @override
   Widget build(BuildContext context) {
+    final palette = _paletteFor(quadrant);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -707,10 +869,10 @@ class _BoxSheet extends StatelessWidget {
           children: [
             Text(
               quadrantLabel(quadrant),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w600,
-                color: AppColors.charcoalInk,
+                color: palette.accent,
               ),
             ),
             const SizedBox(height: 12),
@@ -733,9 +895,9 @@ class _BoxSheet extends StatelessWidget {
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: AppColors.oat,
+                          color: palette.tint,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.lavenderTint),
+                          border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -775,6 +937,13 @@ class _BoxSheet extends StatelessWidget {
                                   key: Key('task_unsort_${task.id}'),
                                   onPressed: () => onMoveBack(task),
                                   child: const Text('Move back'),
+                                ),
+                                TextButton.icon(
+                                  key: Key('task_sheet_delete_${task.id}'),
+                                  onPressed: () => onDelete(task),
+                                  style: TextButton.styleFrom(foregroundColor: AppColors.crisis),
+                                  icon: const Icon(LucideIcons.trash2, size: 16),
+                                  label: const Text('Delete'),
                                 ),
                               ],
                             ),

@@ -12,17 +12,32 @@ import 'package:okuvu/src/features/library/task_sorter_screen.dart';
 /// for and answers the way the api does: a move returns the same task with its
 /// new box, and a reminder returns the task with the instant it was given.
 class _FakeTaskSorterApi extends TaskSorterApi {
-  _FakeTaskSorterApi({List<SortedTaskItem> tasks = const []}) : _tasks = [...tasks], super(Dio());
+  _FakeTaskSorterApi({List<SortedTaskItem> tasks = const [], this.shared = false})
+      : _tasks = [...tasks],
+        super(Dio());
 
   final List<SortedTaskItem> _tasks;
+  bool shared;
   final List<(String id, String? quadrant)> moves = [];
   final List<(String id, DateTime at)> reminders = [];
   final List<String> cleared = [];
+  final List<String> removed = [];
+
+  /// When set, the share write throws instead of answering — the failure half.
+  bool failShare = false;
 
   int _seq = 0;
 
   @override
-  Future<List<SortedTaskItem>> load() async => [..._tasks];
+  Future<TaskSorterSnapshot> load() async =>
+      TaskSorterSnapshot(tasks: [..._tasks], shared: shared);
+
+  @override
+  Future<bool> setShared(bool next) async {
+    if (failShare) throw StateError('the server refused');
+    shared = next;
+    return next;
+  }
 
   @override
   Future<({SortedTaskItem task, bool showHelp, bool helpOffer})> add(String text) async {
@@ -61,6 +76,7 @@ class _FakeTaskSorterApi extends TaskSorterApi {
 
   @override
   Future<void> remove(String id) async {
+    removed.add(id);
     _tasks.removeWhere((task) => task.id == id);
   }
 }
@@ -250,5 +266,134 @@ void main() {
     expect(find.text('Call the bank'), findsOneWidget);
     final button = tester.widget<FilledButton>(find.byKey(const Key('task_sort')));
     expect(button.onPressed, isNotNull);
+  });
+
+  testWidgets('a task in a box can be deleted, and the box count follows', (tester) async {
+    bigSurface(tester);
+    final api = _FakeTaskSorterApi(
+      tasks: const [SortedTaskItem(id: 't1', text: 'Reply to the landlord', quadrant: 'plan')],
+    );
+
+    await tester.pumpWidget(harness(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task_open_boxes')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('box_plan')));
+    await tester.pumpAndSettle();
+
+    // The option the owner asked for, in the box where a sorted task lives.
+    await tester.tap(find.byKey(const Key('task_sheet_delete_t1')));
+    await tester.pumpAndSettle();
+
+    // One question first, and nothing is deleted by the tap alone.
+    expect(find.text('Delete this task?'), findsOneWidget);
+    expect(api.removed, isEmpty);
+
+    await tester.tap(find.byKey(const Key('task_delete_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(api.removed, ['t1']);
+    expect(find.text('Reply to the landlord'), findsNothing);
+    // The box the task was in now reads zero, and the other three were already
+    // zero — so the count is read off the plan box itself.
+    final planCount = tester.widget<Text>(find.byKey(const Key('quadrant_count_plan')));
+    expect(planCount.data, '0 tasks');
+  });
+
+  testWidgets('cancelling the delete question keeps the task', (tester) async {
+    bigSurface(tester);
+    final api = _FakeTaskSorterApi(
+      tasks: const [SortedTaskItem(id: 't1', text: 'Book the dentist')],
+    );
+
+    await tester.pumpWidget(harness(api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task_delete_t1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task_delete_cancel')));
+    await tester.pumpAndSettle();
+
+    expect(api.removed, isEmpty);
+    expect(find.text('Book the dentist'), findsOneWidget);
+  });
+
+  testWidgets('the four boxes carry four different colours', (tester) async {
+    bigSurface(tester);
+    final api = _FakeTaskSorterApi(
+      tasks: const [
+        SortedTaskItem(id: 't1', text: 'One', quadrant: 'do_now'),
+        SortedTaskItem(id: 't2', text: 'Two', quadrant: 'delegate'),
+        SortedTaskItem(id: 't3', text: 'Three', quadrant: 'plan'),
+        SortedTaskItem(id: 't4', text: 'Four', quadrant: 'skip'),
+      ],
+    );
+
+    await tester.pumpWidget(harness(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task_open_boxes')));
+    await tester.pumpAndSettle();
+
+    Color fillOf(String quadrant) {
+      final container = tester.widget<Container>(find.byKey(Key('quadrant_$quadrant')));
+      return (container.decoration as BoxDecoration).color!;
+    }
+
+    final fills = {
+      fillOf('do_now'),
+      fillOf('delegate'),
+      fillOf('plan'),
+      fillOf('skip'),
+    };
+    // Four boxes, four fills: a grid that is one colour is the thing the owner
+    // asked to change, so this fails if the palette is wired to one box alone.
+    expect(fills.length, 4);
+  });
+
+  testWidgets('share with therapist is off until it is turned on, and the server decides',
+      (tester) async {
+    bigSurface(tester);
+    final api = _FakeTaskSorterApi();
+    await tester.pumpWidget(harness(api));
+    await tester.pumpAndSettle();
+
+    SwitchListTile shareSwitch() =>
+        tester.widget<SwitchListTile>(find.byKey(const Key('task_share_switch')));
+
+    expect(shareSwitch().value, isFalse);
+
+    await tester.tap(find.byKey(const Key('task_share_switch')));
+    await tester.pumpAndSettle();
+
+    expect(api.shared, isTrue);
+    expect(shareSwitch().value, isTrue);
+    expect(find.text('Sharing on. Your therapist can see your boxes.'), findsOneWidget);
+  });
+
+  testWidgets('the switch reads its position from the server, not from the phone', (tester) async {
+    bigSurface(tester);
+    final api = _FakeTaskSorterApi(shared: true);
+    await tester.pumpWidget(harness(api));
+    await tester.pumpAndSettle();
+
+    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('task_share_switch')));
+    expect(tile.value, isTrue);
+  });
+
+  testWidgets('a refused share snaps back and says so', (tester) async {
+    bigSurface(tester);
+    final api = _FakeTaskSorterApi()..failShare = true;
+    await tester.pumpWidget(harness(api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task_share_switch')));
+    await tester.pumpAndSettle();
+
+    // The switch is a privacy claim: if the server refused, it must not read as
+    // on. This is the half that a fire-and-forget write gets wrong.
+    final tile = tester.widget<SwitchListTile>(find.byKey(const Key('task_share_switch')));
+    expect(tile.value, isFalse);
+    expect(api.shared, isFalse);
+    expect(find.textContaining("Couldn't turn sharing on"), findsOneWidget);
   });
 }
