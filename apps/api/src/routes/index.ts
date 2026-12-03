@@ -27,6 +27,7 @@ import { sharingRoute } from './sharing.js';
 import { mySpaceRoute } from './my-space.js';
 import { worryTimeRoute } from './worry-time.js';
 import { exposureRoute } from './exposure.js';
+import { tasksRoute } from './tasks.js';
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(healthRoute);
@@ -56,5 +57,6 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(mySpaceRoute);
   await app.register(worryTimeRoute);
   await app.register(exposureRoute);
+  await app.register(tasksRoute);
   await app.register(appVersionRoute);
 }

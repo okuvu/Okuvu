@@ -127,6 +127,7 @@ model User {
   worry_parked        WorryParked[]       @relation("ClientToWorryParked")
   exposure_steps      ExposureStep[]      @relation("ClientToExposureStep")
   exposure_runs       ExposureStepRun[]   @relation("ClientToExposureStepRun")
+  sorted_tasks        SortedTask[]        @relation("ClientToSortedTask")
 }
 
 /// The single global counter behind `User.client_code`'s four-digit serial.
@@ -646,16 +647,49 @@ model Reminder {
   user_id       String
   homework_id   String?
   tool_id       String?
+  /// One-off reminders the client set for themselves from the task sorter.
+  /// `remind_at` is the instant it should fire; the recurring therapist-set
+  /// rows keep it null and use `frequency`/`times` as before. `last_reminded_at`
+  /// is the sweep's claim, written in the same conditional UPDATE that decides
+  /// the send, so two api tasks cannot both buzz the same phone.
+  sorted_task_id   String?         @unique
   frequency     String             @default("off")
   times         String[]           @default([])
   schedule_note String
+  remind_at     DateTime?
+  last_reminded_at DateTime?
   active        Boolean            @default(true)
   created_at    DateTime           @default(now())
   user          User               @relation(fields: [user_id], references: [id], onDelete: Cascade)
   homework      Homework?          @relation(fields: [homework_id], references: [id])
   tool          ToolRegistryEntry? @relation(fields: [tool_id], references: [tool_id])
+  sorted_task   SortedTask?        @relation(fields: [sorted_task_id], references: [id], onDelete: Cascade)
 
   @@index([user_id, active])
+  /// The sweep's read: active one-off reminders that are due.
+  @@index([active, remind_at])
+}
+
+/// The client's own task list, sorted into an importance/urgency 2x2 — the
+/// "task sorter" card in the Library.
+///
+/// Client-authored free text, so it is screened on the way in exactly as a
+/// journal entry is (`routes/tasks.ts`): the flag carries a pointer to this row
+/// and never its words. Not therapist-visible; no therapist column exists.
+model SortedTask {
+  id         String    @id @default(uuid())
+  user_id    String
+  text       String
+  /// null = still in the list to be sorted. The four owner-named quadrants:
+  /// 'do_now' | 'delegate' | 'plan' | 'skip'. A CHECK in the migration pins the
+  /// set, so a typo cannot save a task no box will ever show.
+  quadrant   String?
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+  user       User      @relation("ClientToSortedTask", fields: [user_id], references: [id], onDelete: Cascade)
+  reminder   Reminder?
+
+  @@index([user_id, quadrant])
 }
 
 // Records every therapist read of a client's clinical data (safety state,

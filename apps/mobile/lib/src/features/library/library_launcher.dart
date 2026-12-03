@@ -18,6 +18,10 @@ import 'worry_time_screen.dart';
 /// reminder about a breathing exercise.
 String? libraryRoutePath(String toolId) {
   switch (toolId) {
+    case 'task_sorter':
+      // The client's own list, sorted into four boxes. No worksheet body and no
+      // assignment gate: it is a tool they open whenever they want it.
+      return '/library/task-sorter';
     case 'breathing':
       return '/library/breathing';
     case 'grounding_5431':

@@ -24,6 +24,10 @@ export type DeleteAccountResult =
 export const SUBJECT_TABLES = [
   'governanceLog',
   'reminder',
+  // The client's own task list (task sorter). Their words; erased after the
+  // reminder rows that point at it, so the ordered deletes never rely on the
+  // cascade.
+  'sortedTask',
   'userToolPreference',
   'journalEntry',
   'moodLog',
@@ -181,6 +185,12 @@ export async function deleteAccount(
       record(
         'userToolPreference',
         await tx.userToolPreference.deleteMany({ where: { user_id: user.id } }),
+      );
+      // After the reminders that point at them (the FK cascades, but the
+      // ordered deletes are what an operator reads in the audit line).
+      record(
+        'sortedTask',
+        await tx.sortedTask.deleteMany({ where: { user_id: user.id } }),
       );
       record(
         'journalEntry',

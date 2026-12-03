@@ -28,6 +28,7 @@ import { buildApp } from './app.js';
 import { prisma } from './lib/prisma.js';
 import { assertWorkerReachable } from './lib/worker-health.js';
 import { startSafetyRecheckLoop } from './lib/safety-recheck.js';
+import { startTaskReminderLoop } from './lib/task-reminders.js';
 
 async function checkDatabaseConnection(app: ReturnType<typeof buildApp>): Promise<void> {
   try {
@@ -62,6 +63,12 @@ async function main() {
   // the listener, so a deploy that recovered from an outage starts catching up
   // immediately rather than on the first request.
   startSafetyRecheckLoop(app.log);
+
+  // One-off reminders the client set on a sorted task. Same in-process shape as
+  // the recheck queue, for the same reason: no scheduler exists in this
+  // deployment, so the thing that fires them is a loop in a process that is
+  // already up.
+  startTaskReminderLoop(app.log);
 
   process.on('SIGTERM', async () => {
     app.log.info('Shutting down gracefully');

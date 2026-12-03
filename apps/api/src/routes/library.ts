@@ -123,7 +123,7 @@ export async function libraryRoute(app: FastifyInstance): Promise<void> {
         prisma.toolRegistryEntry.findMany({
           where: {
             status: 'approved',
-            kind: { in: ['worksheet', 'exercise', 'group'] },
+            kind: { in: ['worksheet', 'exercise', 'group', 'tool'] },
             library_group: null,
             // A therapist-only worksheet (the exposure ladder) is not part of the
             // client's Library at all — not a card, not a greyed-out card, no

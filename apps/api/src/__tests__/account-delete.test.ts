@@ -49,6 +49,9 @@ const { USER_FK_TABLES, STRING_REF_TABLES, ALL_TABLES, prismaMock } = vi.hoisted
     'exposureStep',
     'worryParked',
     'worryTimeSetting',
+    // The task sorter (Library card `task_sorter`). The client's own task list;
+    // erased before the reminder rows that point at it.
+    'sortedTask',
     'safetyPlan',
     'safetyRecheck',
     'treasureNote',
@@ -427,9 +430,10 @@ describe('erasure coverage vs packages/prisma/schema.prisma', () => {
 
   it('finds the schema and the known set of subject tables', () => {
     expect(models.length).toBeGreaterThan(30);
-    // 28 before the Anxiety & Worry batch; +4 tables with a User FK now
-    // (WorryTimeSetting, WorryParked, ExposureStep, ExposureStepRun).
-    expect(modelsWithUserFk.length).toBe(32);
+    // 28 before the Anxiety & Worry batch; +4 tables with a User FK there
+    // (WorryTimeSetting, WorryParked, ExposureStep, ExposureStepRun); +1 for the
+    // task sorter (SortedTask), which is the client's own task list.
+    expect(modelsWithUserFk.length).toBe(33);
   });
 
   it('every relation to User declares onDelete: Cascade', () => {

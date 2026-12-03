@@ -41,6 +41,7 @@ import '../features/library/worksheet_screen.dart';
 import '../features/library/safety_plan_screen.dart';
 import '../features/library/treasure_box_screen.dart';
 import '../features/library/grounding_screen.dart';
+import '../features/library/task_sorter_screen.dart';
 import '../features/mood/mood_checkin_screen.dart';
 import '../features/my_space/toolkit_screen.dart';
 import '../features/my_space/past_me_screen.dart';
@@ -266,6 +267,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/library/mood',
         builder: (context, state) => const MoodCheckinScreen(),
+      ),
+      // The task sorter: the client's own list, sorted into four boxes, with an
+      // optional reminder per task. Its Library card is a catalogue row
+      // (`task_sorter`), so it appears in approved order with everything else.
+      GoRoute(
+        path: '/library/task-sorter',
+        builder: (context, state) => const TaskSorterScreen(),
       ),
       // My toolkit — the exercises marked as helpful — and Past me, the
       // client's own timeline. Both read only the client's own rows.

@@ -191,7 +191,10 @@ class _LibraryCardTile extends ConsumerWidget {
                       ),
                     ),
                   ),
-                if (available)
+                // A tool is a screen, not an exercise with words to keep: the
+                // task sorter has no text worth saving to the Treasure Box, so
+                // the gift icon is not offered for `kind == 'tool'`.
+                if (available && card.kind != 'tool')
                   IconButton(
                     key: Key('library_keep_${card.toolId}'),
                     visualDensity: VisualDensity.compact,

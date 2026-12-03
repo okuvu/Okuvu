@@ -37,7 +37,7 @@ import { identityRef } from './log-identity.js';
 /** The non-chat surfaces, same vocabulary as `SafetyFlag.source`. */
 export type RecheckSurface = Extract<
   SafetyFlagSource,
-  'journal_entry' | 'worksheet_answer' | 'treasure_note' | 'mood_log' | 'worry_parked'
+  'journal_entry' | 'worksheet_answer' | 'treasure_note' | 'mood_log' | 'worry_parked' | 'sorted_task'
 >;
 
 const SUBJECT_KIND_BY_SURFACE: Record<RecheckSurface, string> = {
@@ -46,6 +46,7 @@ const SUBJECT_KIND_BY_SURFACE: Record<RecheckSurface, string> = {
   treasure_note: 'treasure_note',
   mood_log: 'mood_log',
   worry_parked: 'worry_parked',
+  sorted_task: 'sorted_task',
 };
 
 /** How long a row waits between attempts while the classifier is still down. */
@@ -163,6 +164,17 @@ async function loadSubjectText(
     });
     if (!row) return null;
     return { userId: row.user_id, text: row.feeling_other ?? '' };
+  }
+
+  // A task sorter row: one short line, screened less thoroughly the first time
+  // only because the classifier was unreachable.
+  if (subjectKind === 'sorted_task') {
+    const row = await prisma.sortedTask.findUnique({
+      where: { id: subjectId },
+      select: { user_id: true, text: true },
+    });
+    if (!row) return null;
+    return { userId: row.user_id, text: row.text };
   }
 
   return null;

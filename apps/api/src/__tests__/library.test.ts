@@ -82,7 +82,10 @@ describe('GET /library', () => {
     const args = vi.mocked(prisma.toolRegistryEntry.findMany).mock.calls[0][0] as any;
     expect(args.where).toEqual({
       status: 'approved',
-      kind: { in: ['worksheet', 'exercise', 'group'] },
+      // 'tool' is the client-owned screens (the task sorter): approved, no body,
+      // and no assignment gate. Drafts, placeholders and retired rows still
+      // cannot appear, which is what this pin defends.
+      kind: { in: ['worksheet', 'exercise', 'group', 'tool'] },
       library_group: null,
       // A therapist-only worksheet (the exposure ladder) is never a card.
       access_mode: { not: 'therapist_only' },

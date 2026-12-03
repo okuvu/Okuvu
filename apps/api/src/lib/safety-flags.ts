@@ -67,7 +67,11 @@ export type SafetyFlagSource =
    * content, and the subject id is derived from the client, the worksheet and
    * the piece so a retry cannot double-count.
    */
-  | 'worksheet_readback';
+  | 'worksheet_readback'
+  // The task sorter (Library card `task_sorter`). A task is client-typed free
+  // text typed outside chat; the flag says which screen it came from and
+  // carries no words.
+  | 'sorted_task';
 
 /** Only the two levels a therapist is alerted about. S0–S2 are not flags. */
 export type SafetyFlagLevelValue = 'S3' | 'S4';
@@ -254,6 +258,8 @@ export function surfacePhraseFor(source: SafetyFlagSource | undefined): string |
       return 'a mood check-in';
     case 'worry_parked':
       return 'a parked worry';
+    case 'sorted_task':
+      return 'a task in the task sorter';
     case 'worksheet_readback':
       // Deliberately not "a worksheet answer": the client had not saved
       // anything yet, and telling a therapist they had would be wrong.
