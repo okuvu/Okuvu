@@ -10,6 +10,11 @@ overrides:
   # find-my-way <=9.6.0 has an HTTP/2 DDoS advisory. We do not enable HTTP/2,
   # but the router is on every request path, so take the patch anyway.
   find-my-way@<=9.6.0: 9.10.0
+  # cross-spawn <7.1.0 carries a CRITICAL advisory (command injection on
+  # Windows when spawning batch files), published 2026-11-28, which is why the
+  # audit gate went red on the next push after a green one. 7.1.2 is the newest
+  # 7.x and still satisfies foreground-child's ^7 range — the only parent here.
+  cross-spawn@>=7.0.0 <7.1.0: 7.1.2
 allowBuilds:
   '@prisma/client': true
   '@prisma/engines': false
