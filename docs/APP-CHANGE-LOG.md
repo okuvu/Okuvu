@@ -388,3 +388,25 @@ Still open on this round: the share switch's one new client-facing sentence ("Le
 your four boxes and the tasks in them. You can stop sharing anytime.") has not been read by Dr Goswami,
 and nothing was checked on a handset — there is no emulator on this host, so the on-device pass is the
 operator's.
+
+## Row 26 follow-up — the task sorter says on the therapist's page whether it is shared (10 Dec 2026)
+
+Reported as "the task sorter has no feature mapped to the therapist portal". The mapping exists — the
+portal's shared read carries the board — but the section was drawn only while the client's switch was on,
+and every client is on the default (off), so the page showed a therapist nothing at all and the feature
+looked absent from the portal.
+
+What changed: the "Shared with me" page now always carries a **Task sorter** heading. Off, it says in one
+line that the client has not shared it and that nothing in the boxes is readable before they do — no box,
+no task, no count. On, it renders the four boxes, the tasks in them and anything written but not sorted,
+exactly as before. The page-wide "Nothing is shared right now" panel no longer appears beside a visible
+board.
+
+Portal only — no API, no database, no app change. `apps/therapist-portal/src/app/clients/[id]/shared/page.tsx`
+(the `{tasks.shared && …}` wrapper became a `<section>` with an off branch, `data-testid="shared-tasks-off"`).
+New `src/__tests__/shared-page-tasks.test.tsx` — three cases: the heading renders while off; no box, task
+or count while off; four boxes plus the unsorted list once on, with no contradicting "nothing shared" line.
+`tsc --noEmit` clean, portal suite **467 of 467**, `next build` exit 0.
+
+Still true after this: the therapist can only read the board. There is no assign-a-task, no mark-done and
+no comment from the portal — that is new work, not a switch.
