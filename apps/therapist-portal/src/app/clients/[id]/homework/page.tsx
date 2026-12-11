@@ -160,7 +160,12 @@ export default function ClientHomeworkPage() {
   // Only approved rows can be assigned, so the picker only offers approved
   // ones — the server refuses anything else, and the list should not offer what
   // the server would refuse.
-  const libraryQuery = trpc.worksheets.list.useQuery();
+  //
+  // `includeTools` brings in the Library's own screens (the Task sorter): the
+  // client opens them from the assignment, so a therapist must be able to pick
+  // one here. Before this they were missing from the picker while being
+  // assignable by the server, which read as the feature not being in the portal.
+  const libraryQuery = trpc.worksheets.list.useQuery({ includeTools: true });
   const approved = useMemo(
     () =>
       (libraryQuery.data ?? []).filter(
@@ -297,7 +302,7 @@ export default function ClientHomeworkPage() {
   function handleLibrarySubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedToolId) {
-      setValidationError('Pick an exercise first.');
+      setValidationError('Pick something from the Library first.');
       return;
     }
     if (!clientId) return;
@@ -584,19 +589,23 @@ export default function ClientHomeworkPage() {
                 </div>
 
                 <p className="mt-2 text-[11px] text-gray-500">
-                  {filtered.length} approved exercise{filtered.length === 1 ? '' : 's'} ·{' '}
-                  <Link
-                    href={selectedToolId ? `/worksheets/${selectedToolId}` : '/worksheets'}
-                    className="text-royal-purple hover:underline"
-                  >
-                    preview as the client sees it
-                  </Link>
+                  {filtered.length} approved item{filtered.length === 1 ? '' : 's'} ·{' '}
+                  {selectedRow?.kind === 'tool' ? (
+                    <span>opens in the app, so there is nothing to preview here</span>
+                  ) : (
+                    <Link
+                      href={selectedToolId ? `/worksheets/${selectedToolId}` : '/worksheets'}
+                      className="text-royal-purple hover:underline"
+                    >
+                      preview as the client sees it
+                    </Link>
+                  )}
                 </p>
 
                 <div className="mt-2 max-h-72 space-y-1 overflow-y-auto rounded-lg border border-hairline p-2">
                   {libraryQuery.isLoading && <p className="p-2 text-xs text-gray-500">Loading…</p>}
                   {!libraryQuery.isLoading && filtered.length === 0 && (
-                    <p className="p-2 text-xs text-gray-500">No exercises match those filters.</p>
+                    <p className="p-2 text-xs text-gray-500">Nothing matches those filters.</p>
                   )}
                   {filtered.map((row) => (
                     <div
@@ -614,7 +623,14 @@ export default function ClientHomeworkPage() {
                           onChange={() => setSelectedToolId(row.toolId)}
                         />
                         <span className="min-w-0">
-                          <span className="block text-sm font-medium text-gray-900">{row.label}</span>
+                          <span className="block text-sm font-medium text-gray-900">
+                            {row.label}
+                            {row.kind === 'tool' && (
+                              <span className="ml-2 align-middle rounded-full bg-lavender-wash px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-royal-purple">
+                                Tool
+                              </span>
+                            )}
+                          </span>
                           {row.summary && (
                             <span className="block text-xs text-gray-600">{row.summary}</span>
                           )}
@@ -644,20 +660,29 @@ export default function ClientHomeworkPage() {
                         </span>
                       </label>
                       <div className="mt-1 flex items-center gap-3 pl-6">
-                        <label className="flex items-center gap-1 text-[11px] text-gray-500">
-                          <input
-                            type="checkbox"
-                            checked={setPicks.includes(row.toolId)}
-                            onChange={() => toggleSetPick(row.toolId)}
-                          />
-                          Add to a set
-                        </label>
-                        <Link
-                          href={`/worksheets/${row.toolId}`}
-                          className="text-[11px] text-royal-purple hover:underline"
-                        >
-                          Preview
-                        </Link>
+                        {row.kind === 'tool' ? (
+                          <span className="text-[11px] text-gray-500">
+                            Opens in the app as their own screen — no worksheet to preview, and a
+                            client can use it without being assigned it.
+                          </span>
+                        ) : (
+                          <>
+                            <label className="flex items-center gap-1 text-[11px] text-gray-500">
+                              <input
+                                type="checkbox"
+                                checked={setPicks.includes(row.toolId)}
+                                onChange={() => toggleSetPick(row.toolId)}
+                              />
+                              Add to a set
+                            </label>
+                            <Link
+                              href={`/worksheets/${row.toolId}`}
+                              className="text-[11px] text-royal-purple hover:underline"
+                            >
+                              Preview
+                            </Link>
+                          </>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -680,7 +705,9 @@ export default function ClientHomeworkPage() {
                       className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-violet focus:ring-1 focus:ring-violet"
                     />
                     <p className="mt-1 text-[11px] text-gray-500">
-                      Shown above the step the worksheet marks for it. Never replaces their answers.
+                      {selectedRow?.kind === 'tool'
+                        ? 'Shown as the line on their homework list. It never replaces their own words.'
+                        : 'Shown above the step the worksheet marks for it. Never replaces their answers.'}
                     </p>
                   </div>
 

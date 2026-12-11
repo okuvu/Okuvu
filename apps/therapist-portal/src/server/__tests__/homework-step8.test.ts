@@ -148,6 +148,28 @@ describe('homework.assign — only approved exercises', () => {
       }),
     );
   });
+
+  it('accepts the Task sorter — a Library tool with no worksheet body', async () => {
+    // Reported 10 Dec 2026 as "it's not in the homework to assign list". The
+    // server always accepted it (approved, kind 'tool', access open); what was
+    // missing was the picker's data. This pins the server half so the picker's
+    // widening cannot be to a row the server then refuses.
+    const prisma = buildPrisma({
+      tool: { tool_id: 'task_sorter', label: 'Task sorter', status: 'approved', kind: 'tool' },
+    });
+
+    const result = await callerWith(prisma).homework.assign({
+      clientUserId: 'client_1',
+      toolId: 'task_sorter',
+    });
+
+    expect(result.id).toBe('hw_1');
+    const data = vi.mocked(prisma.homework.create).mock.calls[0][0].data as Record<string, unknown>;
+    expect(data.tool_id).toBe('task_sorter');
+    // No personal line given, so the description falls back to the tool's own
+    // label — the client's homework list shows the word they will tap.
+    expect(data.description).toBe('Task sorter');
+  });
 });
 
 describe('homework.assign — the assignment details', () => {
